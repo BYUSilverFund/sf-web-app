@@ -167,3 +167,7 @@ Validation: `npm test`, `npm run lint`, `npx tsc --noEmit`. The live adapter con
 to use `NEXT_PUBLIC_FASTAPI_URL` and a Cognito access token. Local browser review
 uses simulated streamed answers; authenticated end-to-end checks require signing
 in normally. No preview mode or authentication bypass is shipped.
+
+Chatbot answers support authenticated thumbs-up, thumbs-down and flagged feedback.
+See the [feedback setup and verification guide](docs/chatbot-feedback.md) for
+research citations, original document downloads, storage configuration and tests.

@@ -1,9 +1,15 @@
 import { fetchAuthSession } from "aws-amplify/auth";
 import { API_BASE_URL } from "@/lib/variables";
-import type { AssistantAdapter, AssistantSource } from "./adapter";
+import type {
+  AssistantAdapter,
+  AssistantSource,
+  AssistantMessage,
+} from "./adapter";
+import { submitFeedback } from "./feedback";
 
 export const liveAdapter: AssistantAdapter = {
   connected: Boolean(process.env.NEXT_PUBLIC_FASTAPI_URL),
+  submitFeedback,
   async ask(question, options) {
     const session = await fetchAuthSession();
     const token = session.tokens?.accessToken?.toString();
@@ -18,6 +24,7 @@ export const liveAdapter: AssistantAdapter = {
       body: JSON.stringify({
         message: question,
         ...(options?.fund ? { fund: options.fund } : {}),
+        ...(options?.context?.length ? { context: options.context } : {}),
       }),
       signal: options?.signal,
     });
@@ -42,7 +49,7 @@ export const liveAdapter: AssistantAdapter = {
 /** Parse the sf-web-api dev SSE contract, independently of network chunk boundaries. */
 export async function readChatStream(
   body: ReadableStream<Uint8Array>,
-  onUpdate?: (answer: { content: string; sources?: AssistantSource[] }) => void,
+  onUpdate?: (answer: Omit<AssistantMessage, "id" | "role">) => void,
 ) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -51,6 +58,25 @@ export async function readChatStream(
     done = false;
   let sources: AssistantSource[] | undefined;
   let requestId: string | undefined;
+  let dataSource:
+    | "local_research"
+    | "portfolio_database"
+    | "portfolio_database_and_research"
+    | undefined;
+  let subjects: string[] | undefined;
+  let intent: "holdings" | undefined;
+  let resolvedQuestion: string | undefined;
+  let sourceSnapshots: Record<string, unknown>[] | undefined;
+  const snapshot = () => ({
+    content,
+    sources,
+    ...(requestId ? { requestId } : {}),
+    ...(dataSource ? { dataSource } : {}),
+    ...(subjects ? { subjects } : {}),
+    ...(intent ? { intent } : {}),
+    ...(resolvedQuestion ? { resolvedQuestion } : {}),
+    ...(sourceSnapshots ? { sourceSnapshots } : {}),
+  });
   const validRequestId = (value: unknown): value is string =>
     typeof value === "string" && /^[a-zA-Z0-9-]{1,80}$/.test(value);
   function frame(value: string) {
@@ -62,6 +88,27 @@ export async function readChatStream(
     }
     if (!data.length) return;
     const payload = JSON.parse(data.join("\n"));
+    if (event === "meta" && payload.intent === "holdings") intent = "holdings";
+    if (
+      event === "meta" &&
+      Array.isArray(payload.subjects) &&
+      payload.subjects.length <= 8 &&
+      payload.subjects.every(
+        (subject: unknown) =>
+          typeof subject === "string" &&
+          /^[A-Z][A-Z0-9.-]{0,19}$/.test(subject),
+      )
+    )
+      subjects = payload.subjects;
+    if (event === "meta" && typeof payload.resolvedQuestion === "string")
+      resolvedQuestion = payload.resolvedQuestion;
+    if (
+      event === "meta" &&
+      (payload.dataSource === "local_research" ||
+        payload.dataSource === "portfolio_database" ||
+        payload.dataSource === "portfolio_database_and_research")
+    )
+      dataSource = payload.dataSource;
     if (event === "meta" && validRequestId(payload.requestId))
       requestId = payload.requestId;
     if (event === "error") {
@@ -80,6 +127,7 @@ export async function readChatStream(
     if (event === "sources") {
       if (!Array.isArray(payload.sources))
         throw new Error("Invalid source response.");
+      sourceSnapshots = payload.sources;
       sources = payload.sources.map((source: Record<string, unknown>) => {
         if (
           typeof source.documentKey !== "string" ||
@@ -91,6 +139,27 @@ export async function readChatStream(
           citation: source.citation as number,
           documentName: source.documentKey,
           excerpt: source.excerpt,
+          ...(typeof source.documentId === "string" &&
+          /^[a-f0-9]{64}$/.test(source.documentId)
+            ? { documentId: source.documentId }
+            : {}),
+          ...(typeof source.filename === "string"
+            ? { filename: source.filename }
+            : {}),
+          ...(source.reference &&
+          typeof source.reference === "object" &&
+          !Array.isArray(source.reference)
+            ? { reference: source.reference as AssistantSource["reference"] }
+            : {}),
+          ...(Array.isArray(source.pdfPages) &&
+          source.pdfPages.length > 0 &&
+          source.pdfPages.length <= 100 &&
+          source.pdfPages.every(
+            (p: unknown) =>
+              typeof p === "number" && Number.isInteger(p) && p > 0,
+          )
+            ? { pageNumbers: [...new Set(source.pdfPages as number[])] }
+            : {}),
           pages:
             typeof source.page === "number" && source.page > 0
               ? { start: source.page }
@@ -99,7 +168,7 @@ export async function readChatStream(
       });
     }
     if (event === "done") done = true;
-    onUpdate?.({ content, sources });
+    onUpdate?.(snapshot());
   }
   try {
     while (!done) {
@@ -122,7 +191,7 @@ export async function readChatStream(
       );
     if (!content.trim())
       throw new Error("The API returned an empty answer. Please retry.");
-    return { content, sources };
+    return snapshot();
   } finally {
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();

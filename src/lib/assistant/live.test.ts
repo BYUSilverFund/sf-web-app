@@ -61,10 +61,20 @@ describe("verified dev chat contract", () => {
     );
     expect(update).toHaveBeenCalledWith({
       content: "Café ",
+      requestId: "r",
       sources: undefined,
     });
     expect(answer).toEqual({
       content: "Café [1]",
+      requestId: "r",
+      sourceSnapshots: [
+        {
+          citation: 1,
+          documentKey: "manual.pdf",
+          page: 4,
+          excerpt: "Evidence",
+        },
+      ],
       sources: [
         {
           citation: 1,
@@ -163,5 +173,75 @@ it.each([
   expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({
     message: "Question",
     fund,
+  });
+});
+
+it("retains the server's local research mode through streamed updates", async () => {
+  const update = vi.fn();
+  const result = await readChatStream(
+    stream(
+      event("meta", { requestId: "local-mode", dataSource: "local_research" }) +
+        event("delta", { text: "Local answer" }) +
+        event("done", {}),
+    ),
+    update,
+  );
+  expect(result).toMatchObject({
+    content: "Local answer",
+    requestId: "local-mode",
+    dataSource: "local_research",
+  });
+  expect(update).toHaveBeenLastCalledWith(
+    expect.objectContaining({ dataSource: "local_research" }),
+  );
+});
+
+it("sends bounded subject context, not earlier financial answers", async () => {
+  const fetcher = vi.fn().mockResolvedValue(
+    new Response(
+      stream(
+        event("meta", {
+          requestId: "context",
+          subjects: ["CELH"],
+          resolvedQuestion: "What was our target price for that? (CELH)",
+        }) +
+          event("delta", { text: "Answer" }) +
+          event("done", {}),
+      ),
+      { headers: { "content-type": "text/event-stream" } },
+    ),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const context = [{ subjects: ["CELH"], fund: "grad" }];
+  const answer = await liveAdapter.ask("What was our target price for that?", {
+    fund: "grad",
+    context,
+    signal: new AbortController().signal,
+    onUpdate: vi.fn(),
+  });
+  expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual({
+    message: "What was our target price for that?",
+    fund: "grad",
+    context,
+  });
+  expect(answer.subjects).toEqual(["CELH"]);
+  expect(answer.resolvedQuestion).toContain("(CELH)");
+});
+
+it("retains server holdings intent in streamed answers", async () => {
+  const answer = await readChatStream(
+    stream(
+      event("meta", {
+        requestId: "holdings",
+        intent: "holdings",
+        dataSource: "portfolio_database",
+      }) +
+        event("delta", { text: "Grad holdings" }) +
+        event("done", {}),
+    ),
+  );
+  expect(answer).toMatchObject({
+    intent: "holdings",
+    dataSource: "portfolio_database",
   });
 });

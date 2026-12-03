@@ -40,6 +40,7 @@ import { liveAdapter } from "@/lib/assistant/live";
 import { Answer } from "./Answer";
 import { Sources } from "./Sources";
 import { EquationEditor } from "./EquationEditor";
+import { Feedback } from "./Feedback";
 import "./assistant.css";
 import { fundKeys } from "@/components/FundTabsBar";
 import { formatPortfolio } from "@/lib/utils";
@@ -161,12 +162,36 @@ export default function SilverFundAssistant({
     setBusy(true);
     const current = ++request.current;
     const answerId = crypto.randomUUID();
-    const update = (answer: Omit<AssistantMessage, "id" | "role">) => {
+    const context = messages
+      .filter(
+        (message) =>
+          message.role === "assistant" &&
+          message.completed &&
+          message.fund === requestFund,
+      )
+      .slice(-6)
+      .map((message) => ({
+        subjects: message.subjects ?? [],
+        ...(message.intent ? { intent: message.intent } : {}),
+        fund: requestFund === "all_funds" ? null : requestFund,
+      }));
+    const update = (
+      answer: Omit<AssistantMessage, "id" | "role">,
+      completed = false,
+    ) => {
       if (current !== request.current) return;
       setStreaming(Boolean(answer.content));
       setMessages((previous) => [
         ...previous.filter((message) => message.id !== answerId),
-        { ...answer, id: answerId, role: "assistant", fund: requestFund },
+        {
+          ...answer,
+          id: answerId,
+          role: "assistant",
+          fund: requestFund,
+          question,
+          completed,
+          context,
+        },
       ]);
     };
     const timeout = setTimeout(() => abort.abort(), 120000);
@@ -174,9 +199,10 @@ export default function SilverFundAssistant({
       const answer = await adapter.ask(question, {
         signal: abort.signal,
         fund: requestFund,
+        ...(context.length ? { context } : {}),
         onUpdate: update,
       });
-      update(answer);
+      update(answer, true);
     } catch (failure) {
       if (current === request.current) {
         setMessages((previous) =>
@@ -269,7 +295,8 @@ export default function SilverFundAssistant({
           </DialogClose>
         </header>
         <DialogDescription className="sr-only">
-          Ask each question in full. Earlier messages aren’t sent with it.
+          Follow-up questions remember the recent company topic within the
+          selected fund.
         </DialogDescription>
         {!adapter.connected && (
           <div className="sf-chat-intro">
@@ -356,6 +383,12 @@ export default function SilverFundAssistant({
                   <p className="sf-message-label">
                     {message.role === "user" ? "You" : "Silver Fund"}
                     {message.fund && ` · ${formatPortfolio(message.fund)}`}
+                    {message.dataSource === "local_research" &&
+                      " · Local research"}
+                    {message.dataSource === "portfolio_database_and_research" &&
+                      " · Portfolio database + research"}
+                    {message.dataSource === "portfolio_database" &&
+                      " · Portfolio database"}
                   </p>
                   {message.role === "assistant" ? (
                     <Answer content={message.content} />
@@ -365,8 +398,26 @@ export default function SilverFundAssistant({
                     </div>
                   )}
                   {!!message.sources?.length && (
-                    <Sources sources={message.sources} />
+                    <Sources sources={message.sources} fund={message.fund} />
                   )}
+                  {message.role === "assistant" &&
+                    message.completed &&
+                    message.requestId &&
+                    adapter.submitFeedback && (
+                      <Feedback
+                        message={message}
+                        submit={adapter.submitFeedback}
+                        onChange={(feedback) =>
+                          setMessages((previous) =>
+                            previous.map((item) =>
+                              item.id === message.id
+                                ? { ...item, feedback }
+                                : item,
+                            ),
+                          )
+                        }
+                      />
+                    )}
                 </article>
               ))}
             {busy && !streaming && (
@@ -564,7 +615,8 @@ export default function SilverFundAssistant({
                 : "Enter to send · Shift+Enter for newline"}
             </p>
             <p className="sf-disclaimer">
-              Verify figures and sources. Ask each question in full.
+              Verify figures and sources. Company context follows the selected
+              fund.
             </p>
           </div>
         </form>

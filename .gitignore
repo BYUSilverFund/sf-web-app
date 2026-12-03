@@ -42,3 +42,9 @@ next-env.d.ts
 
 
 .vscode
+
+# Private local feedback browser verification and artifacts
+/.local-feedback-browser/
+
+# Unused local design samples
+/src/components/assistant/preview.ts
