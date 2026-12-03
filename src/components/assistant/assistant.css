@@ -704,3 +704,104 @@
   gap: 8px;
   margin-top: 8px;
 }
+
+.sf-feedback {
+  margin-top: 12px;
+  font-size: 12px;
+  color: hsl(var(--muted-foreground));
+}
+.sf-feedback-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.sf-feedback-controls button {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 7px;
+  gap: 6px;
+}
+.sf-feedback-controls button svg {
+  width: 15px;
+  height: 15px;
+}
+.sf-feedback-controls button[aria-pressed="true"] {
+  color: var(--sf-blue);
+  background: hsl(var(--muted));
+  opacity: 1;
+}
+.sf-feedback-controls [role="status"] {
+  padding: 4px;
+}
+.sf-feedback-form {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  margin-top: 8px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+}
+.sf-feedback-form :is(select, textarea) {
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid hsl(var(--border));
+  border-radius: calc(var(--radius) - 2px);
+  background: hsl(var(--background));
+  color: inherit;
+  font: inherit;
+}
+.sf-feedback-form textarea {
+  resize: vertical;
+}
+.sf-feedback-form :is(select, textarea):focus-visible {
+  outline: 2px solid var(--sf-blue);
+  outline-offset: 2px;
+}
+.sf-feedback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.sf-feedback-error {
+  margin-top: 8px;
+  color: hsl(var(--destructive));
+}
+.sf-feedback-error button {
+  margin-top: 8px;
+}
+
+.sf-workbook-downloads {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.sf-workbook-download.sf-workbook-download {
+  max-width: 100%;
+  height: auto;
+  min-height: 36px;
+  white-space: normal;
+  text-align: left;
+  gap: 8px;
+  padding: 8px 10px;
+}
+.sf-workbook-download svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.sf-workbook-download span {
+  overflow-wrap: anywhere;
+}
+.sf-workbook-downloads [role="status"]:empty {
+  display: none;
+}
+.sf-workbook-downloads [role="status"],
+.sf-workbook-downloads [role="alert"] {
+  font-size: 12px;
+  margin-top: 4px;
+}

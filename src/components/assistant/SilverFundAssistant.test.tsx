@@ -393,3 +393,80 @@ it("scrolls on submission and large streamed updates, but respects scrolling up"
   await screen.findByText("Complete answer");
   await waitFor(() => expect(list.scrollTop).toBe(3600));
 });
+
+it("identifies answers that use local research documents", async () => {
+  const ask = vi.fn().mockResolvedValue({
+    content: "Local research answer",
+    dataSource: "local_research",
+  });
+  render(<SilverFundAssistant adapter={{ connected: true, ask }} />);
+  open();
+  fireEvent.change(screen.getByRole("textbox", { name: "Your question" }), {
+    target: { value: "CELH research" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await screen.findByText("Local research answer");
+  expect(
+    screen.getByText("Silver Fund · All Funds · Local research"),
+  ).toBeVisible();
+});
+
+it("remembers a recent company topic but resets context after fund change or new chat", async () => {
+  const ask = vi
+    .fn()
+    .mockResolvedValue({ content: "Thesis answer", subjects: ["CELH"] });
+  render(<SilverFundAssistant adapter={{ connected: true, ask }} />);
+  open();
+  await chooseFund("Grad");
+  const input = screen.getByRole("textbox", { name: "Your question" });
+  fireEvent.change(input, {
+    target: { value: "What is the main idea why we bought Celsius?" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await screen.findByText("Thesis answer");
+  fireEvent.change(input, {
+    target: { value: "What was our target price for that?" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+  expect(ask.mock.calls[1][1].fund).toBe("grad");
+  expect(ask.mock.calls[1][1].context).toEqual([
+    { subjects: ["CELH"], fund: "grad" },
+  ]);
+  await waitFor(() =>
+    expect(screen.getByRole("combobox", { name: "Fund" })).toBeEnabled(),
+  );
+  await chooseFund("Quant");
+  fireEvent.change(input, { target: { value: "What about that?" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(3));
+  expect(ask.mock.calls[2][1].context).toBeUndefined();
+  await waitFor(() =>
+    expect(screen.getByRole("combobox", { name: "Fund" })).toBeEnabled(),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+  fireEvent.change(input, { target: { value: "Fresh question" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(4));
+  expect(ask.mock.calls[3][1].context).toBeUndefined();
+});
+
+it("carries holdings intent for all-of-them follow-ups in the selected fund", async () => {
+  const ask = vi
+    .fn()
+    .mockResolvedValue({ content: "Grad holdings", intent: "holdings" });
+  render(<SilverFundAssistant adapter={{ connected: true, ask }} />);
+  open();
+  await chooseFund("Grad");
+  const input = screen.getByRole("textbox", { name: "Your question" });
+  fireEvent.change(input, { target: { value: "what do we hold" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await screen.findByText("Grad holdings");
+  fireEvent.change(input, { target: { value: "all of them" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+  expect(ask.mock.calls[1][1]).toMatchObject({
+    fund: "grad",
+    context: [{ subjects: [], fund: "grad", intent: "holdings" }],
+  });
+});

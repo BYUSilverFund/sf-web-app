@@ -13,6 +13,7 @@ export default [
       "out/**",
       "dist/**",
       "coverage/**",
+      ".local-feedback-browser/**",
       "src/components/ui/**",
       "src/tests/*",
     ],
