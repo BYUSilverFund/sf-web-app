@@ -74,7 +74,7 @@ it.each([
   expect(screen.queryByText(/PDF pages/)).not.toBeInTheDocument();
 });
 
-it("offers authenticated document downloads instead of arbitrary original URLs", () => {
+it("keeps authenticated document downloads inside collapsed sources", () => {
   render(
     <Sources
       fund="grad"
@@ -89,9 +89,12 @@ it("offers authenticated document downloads instead of arbitrary original URLs",
       ]}
     />,
   );
-  expect(
+  const summary = screen.getByText("Show sources (1)");
+  const disclosure = summary.closest("details")!;
+  expect(disclosure).not.toHaveAttribute("open");
+  expect(disclosure).toContainElement(
     screen.getByRole("button", { name: "Download memo.docx" }),
-  ).toBeInTheDocument();
+  );
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
 });
 
