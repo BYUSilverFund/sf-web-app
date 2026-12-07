@@ -83,26 +83,26 @@ export function Sources({
   ];
   return (
     <>
-      {!!workbooks.length && (
-        <div
-          className="sf-workbook-downloads"
-          role="group"
-          aria-label="Matching documents"
-        >
-          {workbooks.map((source) => (
-            <WorkbookDownload
-              key={source.documentId}
-              source={source}
-              fund={fund}
-            />
-          ))}
-        </div>
-      )}
       <details className="sf-sources">
         <summary>
           <span>Show sources ({sources.length})</span>
           <ChevronDown aria-hidden="true" className="sf-source-chevron" />
         </summary>
+        {!!workbooks.length && (
+          <div
+            className="sf-workbook-downloads"
+            role="group"
+            aria-label="Matching documents"
+          >
+            {workbooks.map((source) => (
+              <WorkbookDownload
+                key={source.documentId}
+                source={source}
+                fund={fund}
+              />
+            ))}
+          </div>
+        )}
         <div className="sf-source-list">
           {sources.map((source, index) => (
             <div className="sf-source-card" key={index}>
