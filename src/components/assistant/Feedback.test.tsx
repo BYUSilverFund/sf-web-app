@@ -27,10 +27,17 @@ const receipt = {
 } as const;
 afterEach(cleanup);
 
-function setup(submit = vi.fn().mockResolvedValue(receipt)) {
+function setup(
+  submit = vi.fn().mockResolvedValue(receipt),
+  remove = vi.fn(async (feedbackId: string) => ({
+    feedbackId,
+    status: "removed" as const,
+  })),
+) {
   const adapter: AssistantAdapter = {
     connected: true,
     submitFeedback: submit,
+    removeFeedback: remove,
     ask: vi.fn().mockResolvedValue({
       content: "Synthetic answer [2].",
       requestId,
@@ -49,7 +56,7 @@ function setup(submit = vi.fn().mockResolvedValue(receipt)) {
   fireEvent.click(
     screen.getByRole("button", { name: "Open Silver Fund Assistant" }),
   );
-  return { adapter, submit };
+  return { adapter, submit, remove };
 }
 async function chooseFund(value: string) {
   const form = screen.getByRole("combobox", { name: "Fund" }).closest("form")!;
@@ -104,8 +111,45 @@ describe.each(["compact", "expanded"])("feedback in %s mode", (mode) => {
       fireEvent.click(
         screen.getByRole("button", { name: "Open Silver Fund Assistant" }),
       );
-      expect(screen.getByRole("button", { name: button })).toBeDisabled();
+      expect(screen.getByRole("button", { name: button })).toBeEnabled();
       expect(screen.getByText("Feedback saved. Thank you.")).toBeVisible();
+    },
+  );
+
+  it.each(["Helpful answer", "Unhelpful answer"])(
+    "unclicks a saved %s and permits a new rating",
+    async (button) => {
+      const { submit, remove } = setup();
+      if (mode === "expanded")
+        fireEvent.click(
+          screen.getByRole("button", { name: "Expand assistant" }),
+        );
+      await ask();
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      await screen.findByText("Feedback saved. Thank you.");
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      await screen.findByText("Feedback removed.");
+      expect(remove).toHaveBeenCalledWith(receipt.feedbackId, {
+        signal: expect.any(AbortSignal),
+      });
+      for (const name of ["Helpful answer", "Unhelpful answer"]) {
+        expect(screen.getByRole("button", { name })).toHaveAttribute(
+          "aria-pressed",
+          "false",
+        );
+        expect(screen.getByRole("button", { name })).toBeEnabled();
+      }
+      fireEvent.click(
+        screen.getByRole("button", {
+          name:
+            button === "Helpful answer" ? "Unhelpful answer" : "Helpful answer",
+        }),
+      );
+      await screen.findByText("Feedback saved. Thank you.");
+      expect(submit).toHaveBeenCalledTimes(2);
+      expect(submit.mock.calls[1][0].submissionId).not.toBe(
+        submit.mock.calls[0][0].submissionId,
+      );
     },
   );
 
@@ -149,6 +193,35 @@ describe.each(["compact", "expanded"])("feedback in %s mode", (mode) => {
       );
     },
   );
+});
+
+it("keeps the selected rating when removal fails and retries the same saved ID", async () => {
+  const remove = vi
+    .fn()
+    .mockRejectedValueOnce(
+      new Error("Feedback could not be removed. Please retry."),
+    )
+    .mockImplementation(async (feedbackId: string) => ({
+      feedbackId,
+      status: "removed" as const,
+    }));
+  setup(undefined, remove);
+  await ask();
+  const helpful = screen.getByRole("button", { name: "Helpful answer" });
+  fireEvent.click(helpful);
+  await screen.findByText("Feedback saved. Thank you.");
+  fireEvent.click(helpful);
+  await screen.findByRole("alert");
+  expect(helpful).toHaveAttribute("aria-pressed", "true");
+  expect(screen.queryByText("Feedback removed.")).not.toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Retry removing feedback" }),
+  );
+  await screen.findByText("Feedback removed.");
+  expect(remove.mock.calls.map((call) => call[0])).toEqual([
+    receipt.feedbackId,
+    receipt.feedbackId,
+  ]);
 });
 
 it("keeps a failed submission for an identical retry and only acknowledges a saved response", async () => {

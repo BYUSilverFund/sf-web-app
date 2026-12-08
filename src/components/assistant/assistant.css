@@ -112,6 +112,7 @@
   font-size: 12px;
 }
 .sf-messages {
+  overflow-anchor: none;
   min-height: 0;
   flex: 1;
   overflow: auto;

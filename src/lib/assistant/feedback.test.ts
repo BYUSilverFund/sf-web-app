@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { fetchAuthSession } from "aws-amplify/auth";
-import { submitFeedback } from "./feedback";
+import { submitFeedback, removeFeedback } from "./feedback";
 import type { FeedbackPayload } from "./adapter";
 vi.mock("aws-amplify/auth", () => ({
   fetchAuthSession: vi.fn(async () => ({
@@ -78,4 +78,54 @@ it("rejects oversized snapshots instead of silently dropping financial evidence"
     submitFeedback({ ...payload, answer: "a".repeat(32001) }),
   ).rejects.toThrow(/size limit/);
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+it("removes a rating with authentication and no research snapshot", async () => {
+  const feedbackId = "1a1f69e3-3135-4015-ad47-e5772191220e";
+  const receipt = { feedbackId, status: "removed" };
+  const fetcher = vi
+    .fn()
+    .mockResolvedValue(new Response(JSON.stringify(receipt)));
+  vi.stubGlobal("fetch", fetcher);
+  const signal = new AbortController().signal;
+  expect(await removeFeedback(feedbackId, { signal })).toEqual(receipt);
+  expect(fetcher).toHaveBeenCalledWith(
+    expect.stringContaining(`/chat/feedback/${feedbackId}`),
+    expect.objectContaining({
+      method: "DELETE",
+      signal,
+      redirect: "error",
+      headers: expect.objectContaining({
+        Authorization: "Bearer current-test-token",
+      }),
+    }),
+  );
+  expect(fetcher.mock.calls[0][1]).not.toHaveProperty("body");
+});
+
+it.each([401, 403, 404, 429, 503])(
+  "does not clear a rating after HTTP %s",
+  async (status) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response("Private details", { status })),
+    );
+    await expect(removeFeedback(payload.submissionId)).rejects.toThrow(
+      /sign in|retry/,
+    );
+  },
+);
+
+it("rejects an unconfirmed removal and unsafe rating IDs", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValue(
+      new Response(JSON.stringify({ status: "removed", feedbackId: "wrong" })),
+    );
+  vi.stubGlobal("fetch", fetcher);
+  await expect(removeFeedback(payload.submissionId)).rejects.toThrow(
+    /not confirmed/,
+  );
+  await expect(removeFeedback("../other-user")).rejects.toThrow(/identified/);
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });

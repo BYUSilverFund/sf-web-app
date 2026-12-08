@@ -103,11 +103,30 @@ export default function SilverFundAssistant({
   const [failedQuestion, setFailedQuestion] = useState("");
   const [streaming, setStreaming] = useState(false);
   const messageList = useRef<HTMLElement>(null);
-  const followAnswer = useRef(true);
+  const pendingAnswerStart = useRef<string | null>(null);
   useEffect(() => {
     const list = messageList.current;
-    if (list && followAnswer.current) list.scrollTop = list.scrollHeight;
-  }, [messages, busy, open, expanded]);
+    if (!list || !open) return;
+    const fitAnswer = () =>
+      list.style.setProperty("--sf-answer-height", `${list.clientHeight}px`);
+    fitAnswer();
+    const observer = new ResizeObserver(fitAnswer);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [open, expanded]);
+  useEffect(() => {
+    const list = messageList.current;
+    const id = pendingAnswerStart.current;
+    if (!list || !id) return;
+    const answer = list.querySelector<HTMLElement>(`[data-message-id="${id}"]`);
+    if (!answer) return;
+    // Show the beginning once. Streaming, completion and feedback updates must
+    // leave the reader's position alone, even when they scroll to the bottom.
+    list.style.setProperty("--sf-answer-height", `${list.clientHeight}px`);
+    list.scrollTop +=
+      answer.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    pendingAnswerStart.current = null;
+  }, [messages]);
   const composing = useRef(false);
   const request = useRef(0);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -139,8 +158,6 @@ export default function SilverFundAssistant({
     const question = retry ?? draft.trim();
     const requestFund = retry ? failedFund : fund;
     if (question.length > 4000) return;
-    // Each submission (including retry) brings the new exchange into view.
-    followAnswer.current = true;
     controller.current?.abort();
     const abort = new AbortController();
     controller.current = abort;
@@ -162,6 +179,7 @@ export default function SilverFundAssistant({
     setBusy(true);
     const current = ++request.current;
     const answerId = crypto.randomUUID();
+    pendingAnswerStart.current = answerId;
     const context = messages
       .filter(
         (message) =>
@@ -205,6 +223,7 @@ export default function SilverFundAssistant({
       update(answer, true);
     } catch (failure) {
       if (current === request.current) {
+        pendingAnswerStart.current = null;
         setMessages((previous) =>
           previous.filter((message) => message.id !== answerId),
         );
@@ -265,6 +284,7 @@ export default function SilverFundAssistant({
               request.current++;
               setBusy(false);
               setMessages([]);
+              pendingAnswerStart.current = null;
               setDraft("");
               setEquationOpen(false);
               setError("");
@@ -306,11 +326,6 @@ export default function SilverFundAssistant({
         <section
           ref={messageList}
           className="sf-messages"
-          onScroll={(event) => {
-            const list = event.currentTarget;
-            followAnswer.current =
-              list.scrollHeight - list.scrollTop - list.clientHeight < 40;
-          }}
           aria-busy={busy}
           aria-label="Messages"
           tabIndex={0}
@@ -373,6 +388,13 @@ export default function SilverFundAssistant({
               .map((message) => (
                 <article
                   key={message.id}
+                  data-message-id={message.id}
+                  style={
+                    message.role === "assistant" &&
+                    message.id === messages[messages.length - 1]?.id
+                      ? { minHeight: "var(--sf-answer-height, 0px)" }
+                      : undefined
+                  }
                   className={`sf-message sf-${message.role}`}
                   aria-label={
                     message.role === "user"
@@ -407,6 +429,7 @@ export default function SilverFundAssistant({
                       <Feedback
                         message={message}
                         submit={adapter.submitFeedback}
+                        remove={adapter.removeFeedback}
                         onChange={(feedback) =>
                           setMessages((previous) =>
                             previous.map((item) =>

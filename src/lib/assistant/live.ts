@@ -5,11 +5,12 @@ import type {
   AssistantSource,
   AssistantMessage,
 } from "./adapter";
-import { submitFeedback } from "./feedback";
+import { submitFeedback, removeFeedback } from "./feedback";
 
 export const liveAdapter: AssistantAdapter = {
   connected: Boolean(process.env.NEXT_PUBLIC_FASTAPI_URL),
   submitFeedback,
+  removeFeedback,
   async ask(question, options) {
     const session = await fetchAuthSession();
     const token = session.tokens?.accessToken?.toString();
