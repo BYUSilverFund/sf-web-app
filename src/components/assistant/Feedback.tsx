@@ -14,10 +14,12 @@ import type {
 export function Feedback({
   message,
   submit,
+  remove,
   onChange,
 }: {
   message: AssistantMessage;
   submit: NonNullable<AssistantAdapter["submitFeedback"]>;
+  remove?: AssistantAdapter["removeFeedback"];
   onChange: (state: FeedbackState) => void;
 }) {
   const state = message.feedback ?? {};
@@ -33,10 +35,63 @@ export function Feedback({
   useEffect(() => () => controller.current?.abort(), []);
   const change = (patch: Partial<FeedbackState>) =>
     latest.current.onChange({ ...latest.current.state, ...patch });
-  const blocked = Boolean(state.saving || state.pending);
+  const blocked = Boolean(
+    state.saving || state.pending || state.pendingRemovalId,
+  );
+
+  async function removeRating(retryId?: string) {
+    const feedbackId = retryId ?? state.ratingFeedbackId;
+    if (
+      !remove ||
+      !feedbackId ||
+      state.saving ||
+      controller.current ||
+      state.pending
+    )
+      return;
+    const abort = new AbortController();
+    controller.current = abort;
+    change({
+      saving: true,
+      pendingRemovalId: feedbackId,
+      error: undefined,
+      flagOpen: false,
+    });
+    const timeout = setTimeout(() => abort.abort(), 15000);
+    try {
+      await remove(feedbackId, { signal: abort.signal });
+      change({
+        rating: undefined,
+        ratingFeedbackId: undefined,
+        ratingRemoved: true,
+        pendingRemovalId: undefined,
+        saving: false,
+        error: undefined,
+      });
+    } catch (error) {
+      change({
+        saving: false,
+        pendingRemovalId: feedbackId,
+        error: abort.signal.aborted
+          ? "Feedback removal was not confirmed. Please retry."
+          : error instanceof Error
+            ? error.message
+            : "Feedback could not be removed. Please retry.",
+      });
+    } finally {
+      clearTimeout(timeout);
+      controller.current = null;
+    }
+  }
 
   async function send(kind: FeedbackKind, retry?: FeedbackPayload) {
-    if (state.saving || controller.current || (!retry && state.pending)) return;
+    if (
+      state.saving ||
+      controller.current ||
+      state.pendingRemovalId ||
+      (!retry && state.pending)
+    )
+      return;
     const payload: FeedbackPayload = retry ?? {
       submissionId: crypto.randomUUID(),
       requestId: message.requestId!,
@@ -72,14 +127,18 @@ export function Feedback({
     });
     const timeout = setTimeout(() => abort.abort(), 15000);
     try {
-      await submit(payload, { signal: abort.signal });
+      const receipt = await submit(payload, { signal: abort.signal });
       change({
         pending: undefined,
         saving: false,
         error: undefined,
+        ratingRemoved: false,
         ...(payload.kind === "flag"
           ? { flagged: true }
-          : { rating: payload.kind }),
+          : {
+              rating: payload.kind,
+              ratingFeedbackId: receipt.feedbackId,
+            }),
       });
     } catch (error) {
       change({
@@ -109,10 +168,21 @@ export function Feedback({
           variant="ghost"
           size="sm"
           aria-label="Helpful answer"
-          title="Helpful answer"
+          title={
+            state.rating === "thumbs_up" ? "Remove thumbs up" : "Helpful answer"
+          }
           aria-pressed={state.rating === "thumbs_up"}
-          disabled={blocked || !!state.rating}
-          onClick={() => void send("thumbs_up")}
+          disabled={
+            blocked ||
+            state.rating === "thumbs_down" ||
+            (state.rating === "thumbs_up" &&
+              (!remove || !state.ratingFeedbackId))
+          }
+          onClick={() =>
+            void (state.rating === "thumbs_up"
+              ? removeRating()
+              : send("thumbs_up"))
+          }
         >
           <ThumbsUp aria-hidden="true" />
         </Button>
@@ -121,10 +191,23 @@ export function Feedback({
           variant="ghost"
           size="sm"
           aria-label="Unhelpful answer"
-          title="Unhelpful answer"
+          title={
+            state.rating === "thumbs_down"
+              ? "Remove thumbs down"
+              : "Unhelpful answer"
+          }
           aria-pressed={state.rating === "thumbs_down"}
-          disabled={blocked || !!state.rating}
-          onClick={() => void send("thumbs_down")}
+          disabled={
+            blocked ||
+            state.rating === "thumbs_up" ||
+            (state.rating === "thumbs_down" &&
+              (!remove || !state.ratingFeedbackId))
+          }
+          onClick={() =>
+            void (state.rating === "thumbs_down"
+              ? removeRating()
+              : send("thumbs_down"))
+          }
         >
           <ThumbsDown aria-hidden="true" />
         </Button>
@@ -144,15 +227,19 @@ export function Feedback({
         </Button>
         <span role="status" aria-live="polite">
           {state.saving
-            ? "Saving feedback…"
-            : state.flagged
-              ? "Flag saved. Thank you."
-              : state.rating
-                ? "Feedback saved. Thank you."
-                : ""}
+            ? state.pendingRemovalId
+              ? "Removing feedback…"
+              : "Saving feedback…"
+            : state.ratingRemoved
+              ? "Feedback removed."
+              : state.flagged
+                ? "Flag saved. Thank you."
+                : state.rating
+                  ? "Feedback saved. Thank you."
+                  : ""}
         </span>
       </div>
-      {state.flagOpen && !state.pending && (
+      {state.flagOpen && !state.pending && !state.pendingRemovalId && (
         <form
           id={`${id}-form`}
           className="sf-feedback-form"
@@ -227,6 +314,16 @@ export function Feedback({
               onClick={() => void send(state.pending!.kind, state.pending)}
             >
               Retry feedback
+            </Button>
+          )}
+          {state.pendingRemovalId && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => void removeRating(state.pendingRemovalId)}
+            >
+              Retry removing feedback
             </Button>
           )}
         </div>

@@ -10,7 +10,10 @@ Worksheet/row, slide, Word block and PDF references remain intact. Changing the
 current fund selector does not change an earlier answer's feedback scope. All
 Funds is sent as null. Only a confirmed API save produces the saved message.
 
-A rating is submitted immediately; one rating per answer is allowed in this UI.
+A rating is submitted immediately; one active rating per answer is allowed in this UI.
+Click the selected thumb again to remove it, then either thumb can be selected.
+The selection clears only after the server confirms removal; failures keep the
+rating selected and offer an idempotent retry.
 A separate flag can still be submitted after rating. Flag drafts and saved states
 survive resizing and closing/reopening the assistant. New chat and sign-out clear
 conversation state. Feedback snapshots stay in memory; the UI does not place
@@ -31,6 +34,14 @@ constraint transactionally while preserving report IDs, timestamps, payloads,
 hashes, reporter identities and review states. The source-count limit is now 32,
 matching the API's target-statement retrieval limit. Source and total request-size
 limits are retained.
+
+`DELETE /chat/feedback/{feedbackId}` withdraws only the authenticated reporter's
+thumbs-up/down rating. Flags remain independent and cannot be withdrawn through
+this endpoint. Original snapshots remain in the audit store with
+`review_status=withdrawn`, and the review exporter excludes them. Pending local
+annotation exports are cancelled; previously delivered hosted annotations remain
+historical records and are not deleted. Removal sends only the rating ID, never
+another research snapshot. Deploy the API endpoint before the updated frontend.
 
 The review export includes `kind`, `request_id`, and `submission_id`, in addition
 to question, reported answer, original fund, source snapshots, explanation and

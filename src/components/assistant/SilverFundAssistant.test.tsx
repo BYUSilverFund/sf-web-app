@@ -355,43 +355,118 @@ it("rejects invalid or oversized equations and lets the user cancel without losi
   expect(question).toHaveFocus();
 });
 
-it("scrolls on submission and large streamed updates, but respects scrolling up", async () => {
-  let update: (answer: { content: string }) => void = () => {};
-  let finish: (answer: { content: string }) => void = () => {};
-  const ask = vi.fn().mockImplementation(
-    (_question, options) =>
-      new Promise((resolve) => {
-        update = options.onUpdate;
-        finish = resolve;
-      }),
-  );
+describe.each(["compact", "expanded"])(
+  "answer reading position in %s mode",
+  (mode) => {
+    it("starts at the answer and never follows streaming or completion to the bottom", async () => {
+      let update: (answer: { content: string }) => void = () => {};
+      let finish: (answer: { content: string }) => void = () => {};
+      const ask = vi.fn().mockImplementation(
+        (_question, options) =>
+          new Promise((resolve) => {
+            update = options.onUpdate;
+            finish = resolve;
+          }),
+      );
+      render(<SilverFundAssistant adapter={{ connected: true, ask }} />);
+      open();
+      if (mode === "expanded")
+        fireEvent.click(
+          screen.getByRole("button", { name: "Expand assistant" }),
+        );
+      const list = screen.getByRole("region", { name: "Messages" });
+      let height = 1200;
+      Object.defineProperties(list, {
+        scrollHeight: { configurable: true, get: () => height },
+        clientHeight: { configurable: true, value: 300 },
+      });
+      const original = HTMLElement.prototype.getBoundingClientRect;
+      const rect = vi
+        .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+        .mockImplementation(function (this: HTMLElement) {
+          const bounds = original.call(this);
+          return this.getAttribute("aria-label") === "Assistant answer"
+            ? { ...bounds, top: 600 - list.scrollTop }
+            : bounds;
+        });
+      try {
+        fireEvent.change(
+          screen.getByRole("textbox", { name: "Your question" }),
+          { target: { value: "Question" } },
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Send" }));
+        expect(list.scrollTop).toBe(0);
+        height = 2400;
+        update({ content: "Beginning of the answer" });
+        await screen.findByText("Beginning of the answer");
+        await waitFor(() => expect(list.scrollTop).toBe(600));
+        height = 3000;
+        update({ content: "More of the streamed answer" });
+        await screen.findByText("More of the streamed answer");
+        expect(list.scrollTop).toBe(600);
+        fireEvent.scroll(list, { target: { scrollTop: 200 } });
+        update({ content: "Still streaming" });
+        await screen.findByText("Still streaming");
+        expect(list.scrollTop).toBe(200);
+        fireEvent.scroll(list, { target: { scrollTop: 2700 } });
+        height = 3600;
+        update({ content: "Final streamed paragraph" });
+        await screen.findByText("Final streamed paragraph");
+        expect(list.scrollTop).toBe(2700);
+        finish({ content: "Complete answer" });
+        await screen.findByText("Complete answer");
+        expect(list.scrollTop).toBe(2700);
+        fireEvent.click(
+          screen.getByRole("button", {
+            name:
+              mode === "compact" ? "Expand assistant" : "Minimize assistant",
+          }),
+        );
+        expect(list.scrollTop).toBe(2700);
+      } finally {
+        rect.mockRestore();
+      }
+    });
+  },
+);
+
+it("starts each completed answer at its own beginning", async () => {
+  const ask = vi
+    .fn()
+    .mockResolvedValueOnce({ content: "First answer" })
+    .mockResolvedValueOnce({ content: "Second answer" });
   render(<SilverFundAssistant adapter={{ connected: true, ask }} />);
   open();
   const list = screen.getByRole("region", { name: "Messages" });
-  let height = 1200;
-  Object.defineProperties(list, {
-    scrollHeight: { configurable: true, get: () => height },
-    clientHeight: { configurable: true, value: 300 },
-  });
-  fireEvent.scroll(list, { target: { scrollTop: 0 } });
-  fireEvent.change(screen.getByRole("textbox", { name: "Your question" }), {
-    target: { value: "Question" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Send" }));
-  await waitFor(() => expect(list.scrollTop).toBe(1200));
-  height = 2400;
-  update({ content: "A large streamed answer" });
-  await waitFor(() => expect(list.scrollTop).toBe(2400));
-  fireEvent.scroll(list, { target: { scrollTop: 200 } });
-  height = 3000;
-  update({ content: "More of the streamed answer" });
-  await screen.findByText("More of the streamed answer");
-  expect(list.scrollTop).toBe(200);
-  fireEvent.scroll(list, { target: { scrollTop: 2700 } });
-  height = 3600;
-  finish({ content: "Complete answer" });
-  await screen.findByText("Complete answer");
-  await waitFor(() => expect(list.scrollTop).toBe(3600));
+  const original = HTMLElement.prototype.getBoundingClientRect;
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      const bounds = original.call(this);
+      return this.getAttribute("aria-label") === "Assistant answer"
+        ? {
+            ...bounds,
+            top:
+              (this.textContent?.includes("Second answer") ? 900 : 100) -
+              list.scrollTop,
+          }
+        : bounds;
+    });
+  try {
+    for (const [question, answer, top] of [
+      ["First question", "First answer", 100],
+      ["Second question", "Second answer", 900],
+    ] as const) {
+      fireEvent.change(screen.getByRole("textbox", { name: "Your question" }), {
+        target: { value: question },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await screen.findByText(answer);
+      await waitFor(() => expect(list.scrollTop).toBe(top));
+    }
+  } finally {
+    rect.mockRestore();
+  }
 });
 
 it("identifies answers that use local research documents", async () => {

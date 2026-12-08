@@ -69,6 +69,9 @@ export interface FeedbackReceipt {
 }
 export interface FeedbackState {
   rating?: "thumbs_up" | "thumbs_down";
+  ratingFeedbackId?: string;
+  ratingRemoved?: boolean;
+  pendingRemovalId?: string;
   flagged?: boolean;
   flagOpen?: boolean;
   comment?: string;
@@ -83,6 +86,10 @@ export interface AssistantAdapter {
     payload: FeedbackPayload,
     options?: { signal?: AbortSignal },
   ) => Promise<FeedbackReceipt>;
+  removeFeedback?: (
+    feedbackId: string,
+    options?: { signal?: AbortSignal },
+  ) => Promise<{ feedbackId: string; status: "removed" }>;
   ask(
     question: string,
     options?: {
