@@ -344,3 +344,31 @@ it("reads the API's final done-event follow-up metadata", async () => {
     as_of: "2026-12-11",
   });
 });
+
+it("keeps the direct fund-value date in valid explanatory context", async () => {
+  const followup = {
+    fund: "grad",
+    subjects: [],
+    topic: "metrics",
+    metric: "portfolio value",
+    as_of: "2026-12-11",
+  };
+  const answer = await readChatStream(
+    stream(
+      event("meta", {
+        requestId: "direct-value",
+        intent: "fund_value",
+        dataSource: "portfolio_database",
+      }) +
+        event("delta", {
+          text: "Latest recorded value: 123,456.78 as of 2026-12-11.",
+        }) +
+        event("sources", { sources: [], answerContexts: [] }) +
+        event("done", { followup }),
+    ),
+  );
+  expect(answer.followup).toEqual(followup);
+  expect(answer.followup).not.toHaveProperty("intent");
+  expect(answer.followup).not.toHaveProperty("value");
+  expect(answer.dataSource).toBe("portfolio_database");
+});
