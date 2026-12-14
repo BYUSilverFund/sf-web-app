@@ -18,6 +18,33 @@ export interface AssistantSource {
   };
 }
 export interface ConversationContext {
+  topic?:
+    | "market_calendar"
+    | "data_dates"
+    | "funds"
+    | "research"
+    | "metrics"
+    | "website";
+  metric?:
+    | "dividend yield"
+    | "tracking error"
+    | "information ratio"
+    | "portfolio value"
+    | "price target"
+    | "target price"
+    | "sharpe ratio"
+    | "volatility"
+    | "beta"
+    | "alpha"
+    | "total return"
+    | "return"
+    | "dividends"
+    | "holdings"
+    | "positions"
+    | "weight";
+  as_of?: string;
+  start_date?: string;
+  end_date?: string;
   intent?: "holdings";
   subjects: string[];
   fund: string | null;
@@ -27,6 +54,7 @@ export interface AssistantMessage {
   role: "user" | "assistant";
   content: string;
   sources?: AssistantSource[];
+  followup?: ConversationContext;
   fund?: string;
   requestId?: string;
   subjects?: string[];

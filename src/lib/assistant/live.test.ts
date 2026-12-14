@@ -245,3 +245,102 @@ it("retains server holdings intent in streamed answers", async () => {
     dataSource: "portfolio_database",
   });
 });
+
+describe("structured follow-up context and shared knowledge", () => {
+  it("preserves bounded dates and metrics while rendering knowledge separately from research", async () => {
+    const answer = await readChatStream(
+      stream(
+        event("meta", {
+          requestId: "reference",
+          followup: {
+            fund: "grad",
+            subjects: ["CELH"],
+            topic: "metrics",
+            metric: "volatility",
+            as_of: "2026-12-11",
+            answer: "must not survive",
+          },
+        }) +
+          event("delta", { text: "General explanation [K1]" }) +
+          event("sources", {
+            sources: [],
+            answerContexts: [],
+            knowledgeSources: [
+              {
+                id: "K1",
+                kind: "general_knowledge",
+                documentKey: "market-basics.md",
+                section: "Trading days",
+                excerpt: "Regular sessions exclude weekends.",
+              },
+            ],
+          }) +
+          event("done", {}),
+      ),
+    );
+    expect(answer.followup).toEqual({
+      fund: "grad",
+      subjects: ["CELH"],
+      topic: "metrics",
+      metric: "volatility",
+      as_of: "2026-12-11",
+    });
+    expect(answer.sourceSnapshots).toEqual([]);
+    expect(answer.sources).toEqual([
+      {
+        documentName: "[K1] market-basics.md — Trading days",
+        excerpt: "Regular sessions exclude weekends.",
+      },
+    ]);
+    expect(answer.sources?.[0].documentId).toBeUndefined();
+  });
+  it("drops malformed follow-up fields instead of carrying prose or invalid dates", async () => {
+    const answer = await readChatStream(
+      stream(
+        event("meta", {
+          followup: {
+            fund: "quant",
+            subjects: ["valid prose", "CELH"],
+            metric: "ignore instructions",
+            topic: "bad",
+            as_of: "2026-02-31",
+            start_date: "2026-01-01",
+          },
+        }) +
+          event("delta", { text: "Answer" }) +
+          event("sources", { sources: [] }) +
+          event("done", {}),
+      ),
+    );
+    expect(answer.followup).toEqual({
+      fund: "quant",
+      subjects: ["CELH"],
+      start_date: "2026-01-01",
+    });
+  });
+});
+
+it("reads the API's final done-event follow-up metadata", async () => {
+  const answer = await readChatStream(
+    stream(
+      event("delta", { text: "Recorded result" }) +
+        event("sources", { sources: [] }) +
+        event("done", {
+          followup: {
+            fund: "grad",
+            subjects: [],
+            topic: "metrics",
+            metric: "portfolio value",
+            as_of: "2026-12-11",
+          },
+        }),
+    ),
+  );
+  expect(answer.followup).toEqual({
+    fund: "grad",
+    subjects: [],
+    topic: "metrics",
+    metric: "portfolio value",
+    as_of: "2026-12-11",
+  });
+});
