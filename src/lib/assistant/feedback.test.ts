@@ -80,6 +80,27 @@ it("rejects oversized snapshots instead of silently dropping financial evidence"
   expect(fetcher).not.toHaveBeenCalled();
 });
 
+it("serializes a flag explanation without dropping Unicode or newlines", async () => {
+  const flag = {
+    ...payload,
+    kind: "flag" as const,
+    comment: "Synthetic café note\nSecond line 🔎",
+  };
+  const fetcher = vi.fn().mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        feedbackId: "test-id",
+        status: "saved",
+        reviewStatus: "unreviewed",
+        snapshotOrigin: "client_reported",
+      }),
+    ),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  await submitFeedback(flag);
+  expect(JSON.parse(fetcher.mock.calls[0][1].body)).toEqual(flag);
+});
+
 it("removes a rating with authentication and no research snapshot", async () => {
   const feedbackId = "1a1f69e3-3135-4015-ad47-e5772191220e";
   const receipt = { feedbackId, status: "removed" };
