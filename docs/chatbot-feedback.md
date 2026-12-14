@@ -10,6 +10,14 @@ Worksheet/row, slide, Word block and PDF references remain intact. Changing the
 current fund selector does not change an earlier answer's feedback scope. All
 Funds is sent as null. Only a confirmed API save produces the saved message.
 
+After a successful flag submission, **View your saved flag feedback** beneath that
+answer displays the submitted reason and explanation. It preserves Unicode and
+line breaks, renders the explanation as plain text, and survives assistant
+resizing and closing/reopening during the same conversation. It is a view of the
+confirmed submitted snapshot, not an admin dashboard or a browser-reload history.
+Written comments stay in application storage and are excluded from hosted Arize
+under the current privacy setting. Arize's flag label does not display the comment.
+
 A rating is submitted immediately; one active rating per answer is allowed in this UI.
 Click the selected thumb again to remove it, then either thumb can be selected.
 The selection clears only after the server confirms removal; failures keep the
