@@ -189,6 +189,7 @@ export default function SilverFundAssistant({
       )
       .slice(-6)
       .map((message) => ({
+        ...message.followup,
         subjects: message.subjects ?? [],
         ...(message.intent ? { intent: message.intent } : {}),
         fund: requestFund === "all_funds" ? null : requestFund,

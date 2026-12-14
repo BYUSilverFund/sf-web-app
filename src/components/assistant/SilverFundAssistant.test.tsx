@@ -545,3 +545,50 @@ it("carries holdings intent for all-of-them follow-ups in the selected fund", as
     context: [{ subjects: [], fund: "grad", intent: "holdings" }],
   });
 });
+
+it("sends metric/date hints only for the selected fund, without previous answer prose", async () => {
+  const ask = vi
+    .fn()
+    .mockResolvedValueOnce({
+      content: "Recorded result",
+      subjects: ["CELH"],
+      followup: {
+        fund: "grad",
+        subjects: ["CELH"],
+        topic: "metrics",
+        metric: "volatility",
+        as_of: "2026-12-11",
+      },
+    })
+    .mockResolvedValue({ content: "Explanation" });
+  render(<SilverFundAssistant adapter={{ connected: true, ask }} />);
+  open();
+  await chooseFund("Grad");
+  const send = async (text: string) => {
+    fireEvent.change(screen.getByRole("textbox", { name: "Your question" }), {
+      target: { value: text },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() =>
+      expect(screen.queryByText("Receiving answer…")).not.toBeInTheDocument(),
+    );
+  };
+  await send("Show volatility");
+  await screen.findByText("Recorded result");
+  await send("Why that date?");
+  expect(ask.mock.calls[1][1].context).toEqual([
+    {
+      fund: "grad",
+      subjects: ["CELH"],
+      topic: "metrics",
+      metric: "volatility",
+      as_of: "2026-12-11",
+    },
+  ]);
+  expect(JSON.stringify(ask.mock.calls[1][1].context)).not.toContain(
+    "Recorded result",
+  );
+  await chooseFund("Quant");
+  await send("What does that mean?");
+  expect(ask.mock.calls[2][1].context).toBeUndefined();
+});
