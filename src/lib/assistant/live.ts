@@ -4,6 +4,7 @@ import type {
   AssistantAdapter,
   AssistantSource,
   AssistantMessage,
+  ConversationContext,
 } from "./adapter";
 import { submitFeedback, removeFeedback } from "./feedback";
 
@@ -67,10 +68,12 @@ export async function readChatStream(
   let subjects: string[] | undefined;
   let intent: "holdings" | undefined;
   let resolvedQuestion: string | undefined;
+  let followup: ConversationContext | undefined;
   let sourceSnapshots: Record<string, unknown>[] | undefined;
   const snapshot = () => ({
     content,
     sources,
+    ...(followup ? { followup } : {}),
     ...(requestId ? { requestId } : {}),
     ...(dataSource ? { dataSource } : {}),
     ...(subjects ? { subjects } : {}),
@@ -89,6 +92,9 @@ export async function readChatStream(
     }
     if (!data.length) return;
     const payload = JSON.parse(data.join("\n"));
+    if ((event === "meta" || event === "done") && payload.followup) {
+      followup = readFollowup(payload.followup);
+    }
     if (event === "meta" && payload.intent === "holdings") intent = "holdings";
     if (
       event === "meta" &&
@@ -167,6 +173,24 @@ export async function readChatStream(
               : undefined,
         };
       });
+      if (Array.isArray(payload.knowledgeSources)) {
+        for (const item of payload.knowledgeSources.slice(0, 5)) {
+          if (
+            item.kind !== "general_knowledge" ||
+            typeof item.id !== "string" ||
+            !/^K[1-5]$/.test(item.id) ||
+            typeof item.documentKey !== "string" ||
+            typeof item.section !== "string" ||
+            typeof item.excerpt !== "string" ||
+            item.excerpt.length > 16000
+          )
+            continue;
+          sources?.push({
+            documentName: `[${item.id}] ${item.documentKey} — ${item.section}`,
+            excerpt: item.excerpt,
+          });
+        }
+      }
     }
     if (event === "done") done = true;
     onUpdate?.(snapshot());
@@ -197,4 +221,76 @@ export async function readChatStream(
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
+}
+
+/** Only structured reference hints survive; never preserve prior answer prose. */
+export function readFollowup(value: unknown): ConversationContext | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return undefined;
+  const v = value as Record<string, unknown>;
+  const funds = [
+    "grad",
+    "undergrad",
+    "quant",
+    "brigham_capital",
+    "quant_paper",
+  ];
+  if (
+    v.fund !== null &&
+    (typeof v.fund !== "string" || !funds.includes(v.fund))
+  )
+    return undefined;
+  const subjects = Array.isArray(v.subjects)
+    ? v.subjects
+        .filter(
+          (s): s is string =>
+            typeof s === "string" && /^[A-Z][A-Z0-9.-]{0,19}$/.test(s),
+        )
+        .slice(0, 8)
+    : [];
+  const result: ConversationContext = {
+    fund: v.fund as string | null,
+    subjects,
+  };
+  if (v.intent === "holdings") result.intent = "holdings";
+  const topics = [
+    "market_calendar",
+    "data_dates",
+    "funds",
+    "research",
+    "metrics",
+    "website",
+  ];
+  const metrics = [
+    "dividend yield",
+    "tracking error",
+    "information ratio",
+    "portfolio value",
+    "price target",
+    "target price",
+    "sharpe ratio",
+    "volatility",
+    "beta",
+    "alpha",
+    "total return",
+    "return",
+    "dividends",
+    "holdings",
+    "positions",
+    "weight",
+  ];
+  if (typeof v.topic === "string" && topics.includes(v.topic))
+    result.topic = v.topic as ConversationContext["topic"];
+  if (typeof v.metric === "string" && metrics.includes(v.metric))
+    result.metric = v.metric as ConversationContext["metric"];
+  for (const key of ["as_of", "start_date", "end_date"] as const) {
+    if (
+      typeof v[key] === "string" &&
+      /^\d{4}-\d{2}-\d{2}$/.test(v[key]) &&
+      !Number.isNaN(Date.parse(v[key])) &&
+      new Date(v[key]).toISOString().slice(0, 10) === v[key]
+    )
+      result[key] = v[key];
+  }
+  return result;
 }
