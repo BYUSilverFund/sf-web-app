@@ -134,7 +134,10 @@ export function Feedback({
         error: undefined,
         ratingRemoved: false,
         ...(payload.kind === "flag"
-          ? { flagged: true }
+          ? {
+              flagged: true,
+              savedFlag: { reason: payload.reason, comment: payload.comment },
+            }
           : {
               rating: payload.kind,
               ratingFeedbackId: receipt.feedbackId,
@@ -239,6 +242,23 @@ export function Feedback({
                   : ""}
         </span>
       </div>
+      {state.flagged && (
+        <details className="sf-feedback-form">
+          <summary>View your saved flag feedback</summary>
+          <p>
+            Reason:{" "}
+            {(state.savedFlag?.reason ?? state.reason ?? "other").replaceAll(
+              "_",
+              " ",
+            )}
+          </p>
+          <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+            {(state.savedFlag?.comment ?? state.comment) ||
+              "No written explanation was included."}
+          </p>
+          <p>Written feedback stays private and is not sent to Arize.</p>
+        </details>
+      )}
       {state.flagOpen && !state.pending && !state.pendingRemovalId && (
         <form
           id={`${id}-form`}

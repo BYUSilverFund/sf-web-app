@@ -68,6 +68,7 @@ export interface FeedbackReceipt {
   snapshotOrigin: "client_reported";
 }
 export interface FeedbackState {
+  savedFlag?: { reason: FeedbackReason; comment: string };
   rating?: "thumbs_up" | "thumbs_down";
   ratingFeedbackId?: string;
   ratingRemoved?: boolean;

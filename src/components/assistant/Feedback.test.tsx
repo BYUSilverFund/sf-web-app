@@ -153,46 +153,64 @@ describe.each(["compact", "expanded"])("feedback in %s mode", (mode) => {
     },
   );
 
-  it.each(["", "The target's source needs investigation."])(
-    "sends a flag with optional explanation %j",
-    async (comment) => {
-      const { submit } = setup();
-      await ask();
-      fireEvent.click(screen.getByRole("button", { name: "Flag answer" }));
-      fireEvent.change(screen.getByRole("combobox", { name: "Reason" }), {
-        target: { value: "incorrect_attribution" },
-      });
-      fireEvent.change(
-        screen.getByRole("textbox", { name: "Explanation (optional)" }),
-        { target: { value: comment } },
-      );
+  it.each([
+    "",
+    "The target's source needs investigation.",
+    "Synthetic café note\nSecond line 🔎 <script>not executable</script>",
+  ])("sends a flag with optional explanation %j", async (comment) => {
+    const { submit } = setup();
+    await ask();
+    fireEvent.click(screen.getByRole("button", { name: "Flag answer" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Reason" }), {
+      target: { value: "incorrect_attribution" },
+    });
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Explanation (optional)" }),
+      { target: { value: comment } },
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Expand assistant",
+      }),
+    );
+    if (mode === "compact")
       fireEvent.click(
-        screen.getByRole("button", {
-          name: "Expand assistant",
-        }),
+        screen.getByRole("button", { name: "Minimize assistant" }),
       );
-      if (mode === "compact")
-        fireEvent.click(
-          screen.getByRole("button", { name: "Minimize assistant" }),
-        );
-      expect(
-        screen.getByRole("textbox", { name: "Explanation (optional)" }),
-      ).toHaveValue(comment);
-      fireEvent.click(screen.getByRole("button", { name: "Submit flag" }));
-      await screen.findByText("Flag saved. Thank you.");
-      expect(submit).toHaveBeenCalledWith(
-        expect.objectContaining({
-          kind: "flag",
-          reason: "incorrect_attribution",
-          comment,
-          fund: null,
-          requestId,
-          sources: [rawSource],
-        }),
-        expect.any(Object),
-      );
-    },
-  );
+    expect(
+      screen.getByRole("textbox", { name: "Explanation (optional)" }),
+    ).toHaveValue(comment);
+    fireEvent.click(screen.getByRole("button", { name: "Submit flag" }));
+    await screen.findByText("Flag saved. Thank you.");
+    const summary = screen.getByText("View your saved flag feedback");
+    expect(summary.closest("details")).toHaveTextContent(
+      comment.replace(/\s+/g, " ") || "No written explanation was included.",
+    );
+    expect(summary.closest("details")).toHaveTextContent(
+      "Written feedback stays private and is not sent to Arize.",
+    );
+    expect(summary.closest("details")?.querySelector("script")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Close assistant" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open Silver Fund Assistant" }),
+    );
+    expect(
+      screen.getByText("View your saved flag feedback").closest("details"),
+    ).toHaveTextContent(
+      comment.replace(/\s+/g, " ") || "No written explanation was included.",
+    );
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "flag",
+        reason: "incorrect_attribution",
+        comment,
+        fund: null,
+        requestId,
+        sources: [rawSource],
+      }),
+      expect.any(Object),
+    );
+  });
 });
 
 it("keeps the selected rating when removal fails and retries the same saved ID", async () => {
