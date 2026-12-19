@@ -187,7 +187,7 @@ describe.each(["compact", "expanded"])("feedback in %s mode", (mode) => {
       comment.replace(/\s+/g, " ") || "No written explanation was included.",
     );
     expect(summary.closest("details")).toHaveTextContent(
-      "Written feedback stays private and is not sent to Arize.",
+      "Your explanation is saved with this flag.",
     );
     expect(summary.closest("details")?.querySelector("script")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Close assistant" }));

@@ -350,22 +350,41 @@ describe("Interactive Components - Phase 2", () => {
       expect(button?.disabled).toBe(false);
     });
 
-    it("calls onDownload when clicked", () => {
-      const mockOnDownload = vi.fn();
-
-      const { container } = render(
-        React.createElement(DownloadCSVButton, {
-          start: new Date("2024-01-15"),
-          end: new Date("2024-03-31"),
-          onDownload: mockOnDownload,
-          filenamePrefix: "test_data",
-        }),
-      );
-
-      const button = container.querySelector("button");
-      if (button) {
-        fireEvent.click(button);
-        expect(mockOnDownload).toBeInstanceOf(Function);
+    it("calls onDownload when clicked", async () => {
+      const blob = new Blob(["fund,value\ngrad,1"], { type: "text/csv" });
+      const mockOnDownload = vi.fn().mockResolvedValue(blob);
+      const createUrl = vi
+        .spyOn(URL, "createObjectURL")
+        .mockReturnValue("blob:test");
+      const revokeUrl = vi
+        .spyOn(URL, "revokeObjectURL")
+        .mockImplementation(() => {});
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(() => {});
+      try {
+        const { container } = render(
+          React.createElement(DownloadCSVButton, {
+            start: new Date("2024-01-15T12:00:00"),
+            end: new Date("2024-03-31T12:00:00"),
+            onDownload: mockOnDownload,
+            filenamePrefix: "test_data",
+          }),
+        );
+        fireEvent.click(container.querySelector("button")!);
+        await waitFor(() =>
+          expect(revokeUrl).toHaveBeenCalledWith("blob:test"),
+        );
+        expect(mockOnDownload).toHaveBeenCalledWith({
+          start: "2024-01-15",
+          end: "2024-03-31",
+        });
+        expect(createUrl).toHaveBeenCalledWith(blob);
+        expect(click).toHaveBeenCalledOnce();
+      } finally {
+        createUrl.mockRestore();
+        revokeUrl.mockRestore();
+        click.mockRestore();
       }
     });
   });
