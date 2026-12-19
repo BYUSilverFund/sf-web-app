@@ -256,7 +256,7 @@ export function Feedback({
             {(state.savedFlag?.comment ?? state.comment) ||
               "No written explanation was included."}
           </p>
-          <p>Written feedback stays private and is not sent to Arize.</p>
+          <p>Your explanation is saved with this flag.</p>
         </details>
       )}
       {state.flagOpen && !state.pending && !state.pendingRemovalId && (
