@@ -26,6 +26,7 @@ async function chooseFund(label: string) {
 afterEach(() => {
   cleanup();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 function open() {
   fireEvent.click(
@@ -355,10 +356,11 @@ it("rejects invalid or oversized equations and lets the user cancel without losi
   expect(question).toHaveFocus();
 });
 
-describe.each(["compact", "expanded"])(
-  "answer reading position in %s mode",
+describe.each(["compact", "expanded", "mobile"])(
+  "question reading position in %s mode",
   (mode) => {
-    it("starts at the answer and never follows streaming or completion to the bottom", async () => {
+    it("starts at the question and never follows streaming or completion to the bottom", async () => {
+      if (mode === "mobile") vi.stubGlobal("innerWidth", 360);
       let update: (answer: { content: string }) => void = () => {};
       let finish: (answer: { content: string }) => void = () => {};
       const ask = vi.fn().mockImplementation(
@@ -378,32 +380,45 @@ describe.each(["compact", "expanded"])(
       let height = 1200;
       Object.defineProperties(list, {
         scrollHeight: { configurable: true, get: () => height },
-        clientHeight: { configurable: true, value: 300 },
+        clientHeight: {
+          configurable: true,
+          value: mode === "mobile" ? 180 : 300,
+        },
       });
       const original = HTMLElement.prototype.getBoundingClientRect;
       const rect = vi
         .spyOn(HTMLElement.prototype, "getBoundingClientRect")
         .mockImplementation(function (this: HTMLElement) {
           const bounds = original.call(this);
-          return this.getAttribute("aria-label") === "Assistant answer"
+          return this.getAttribute("aria-label") === "Your question"
             ? { ...bounds, top: 600 - list.scrollTop }
             : bounds;
         });
       try {
         fireEvent.change(
           screen.getByRole("textbox", { name: "Your question" }),
-          { target: { value: "Question" } },
+          {
+            target: {
+              value:
+                "Complete submitted question\nSecond wrapped line retained",
+            },
+          },
         );
         fireEvent.click(screen.getByRole("button", { name: "Send" }));
-        expect(list.scrollTop).toBe(0);
+        expect(
+          screen.getByLabelText("Your question", { selector: "article" }),
+        ).toHaveTextContent("Second wrapped line retained");
+        expect(list.scrollTop).toBe(600);
+        // A reader can move before the first response token; that position wins.
+        fireEvent.scroll(list, { target: { scrollTop: 450 } });
         height = 2400;
         update({ content: "Beginning of the answer" });
         await screen.findByText("Beginning of the answer");
-        await waitFor(() => expect(list.scrollTop).toBe(600));
+        await waitFor(() => expect(list.scrollTop).toBe(450));
         height = 3000;
         update({ content: "More of the streamed answer" });
         await screen.findByText("More of the streamed answer");
-        expect(list.scrollTop).toBe(600);
+        expect(list.scrollTop).toBe(450);
         fireEvent.scroll(list, { target: { scrollTop: 200 } });
         update({ content: "Still streaming" });
         await screen.findByText("Still streaming");
@@ -419,7 +434,7 @@ describe.each(["compact", "expanded"])(
         fireEvent.click(
           screen.getByRole("button", {
             name:
-              mode === "compact" ? "Expand assistant" : "Minimize assistant",
+              mode === "expanded" ? "Minimize assistant" : "Expand assistant",
           }),
         );
         expect(list.scrollTop).toBe(2700);
@@ -430,7 +445,7 @@ describe.each(["compact", "expanded"])(
   },
 );
 
-it("starts each completed answer at its own beginning", async () => {
+it("starts each new question at its own beginning", async () => {
   const ask = vi
     .fn()
     .mockResolvedValueOnce({ content: "First answer" })
@@ -443,11 +458,11 @@ it("starts each completed answer at its own beginning", async () => {
     .spyOn(HTMLElement.prototype, "getBoundingClientRect")
     .mockImplementation(function (this: HTMLElement) {
       const bounds = original.call(this);
-      return this.getAttribute("aria-label") === "Assistant answer"
+      return this.getAttribute("aria-label") === "Your question"
         ? {
             ...bounds,
             top:
-              (this.textContent?.includes("Second answer") ? 900 : 100) -
+              (this.textContent?.includes("Second question") ? 900 : 100) -
               list.scrollTop,
           }
         : bounds;

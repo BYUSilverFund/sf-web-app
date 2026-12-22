@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Dialog,
   DialogTrigger,
@@ -103,7 +103,7 @@ export default function SilverFundAssistant({
   const [failedQuestion, setFailedQuestion] = useState("");
   const [streaming, setStreaming] = useState(false);
   const messageList = useRef<HTMLElement>(null);
-  const pendingAnswerStart = useRef<string | null>(null);
+  const pendingQuestionStart = useRef<string | null>(null);
   useEffect(() => {
     const list = messageList.current;
     if (!list || !open) return;
@@ -114,19 +114,21 @@ export default function SilverFundAssistant({
     observer.observe(list);
     return () => observer.disconnect();
   }, [open, expanded]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const list = messageList.current;
-    const id = pendingAnswerStart.current;
+    const id = pendingQuestionStart.current;
     if (!list || !id) return;
-    const answer = list.querySelector<HTMLElement>(`[data-message-id="${id}"]`);
-    if (!answer) return;
-    // Show the beginning once. Streaming, completion and feedback updates must
-    // leave the reader's position alone, even when they scroll to the bottom.
+    const question = list.querySelector<HTMLElement>(
+      `[data-message-id="${id}"]`,
+    );
+    if (!question) return;
+    // Position the submitted question once, before paint and before streaming.
+    // Later updates never override manual reading or follow the response.
     list.style.setProperty("--sf-answer-height", `${list.clientHeight}px`);
     list.scrollTop +=
-      answer.getBoundingClientRect().top - list.getBoundingClientRect().top;
-    pendingAnswerStart.current = null;
-  }, [messages]);
+      question.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    pendingQuestionStart.current = null;
+  }, [messages, busy]);
   const composing = useRef(false);
   const request = useRef(0);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -166,11 +168,15 @@ export default function SilverFundAssistant({
     setDraft("");
     setEquationOpen(false);
     setError("");
+    const questionId = retry
+      ? [...messages].reverse().find((message) => message.role === "user")?.id
+      : crypto.randomUUID();
+    pendingQuestionStart.current = questionId ?? null;
     if (!retry)
       setMessages((previous) => [
         ...previous,
         {
-          id: crypto.randomUUID(),
+          id: questionId!,
           role: "user",
           content: question,
           fund: requestFund,
@@ -179,7 +185,6 @@ export default function SilverFundAssistant({
     setBusy(true);
     const current = ++request.current;
     const answerId = crypto.randomUUID();
-    pendingAnswerStart.current = answerId;
     const context = messages
       .filter(
         (message) =>
@@ -224,7 +229,7 @@ export default function SilverFundAssistant({
       update(answer, true);
     } catch (failure) {
       if (current === request.current) {
-        pendingAnswerStart.current = null;
+        pendingQuestionStart.current = null;
         setMessages((previous) =>
           previous.filter((message) => message.id !== answerId),
         );
@@ -285,7 +290,7 @@ export default function SilverFundAssistant({
               request.current++;
               setBusy(false);
               setMessages([]);
-              pendingAnswerStart.current = null;
+              pendingQuestionStart.current = null;
               setDraft("");
               setEquationOpen(false);
               setError("");
@@ -445,7 +450,11 @@ export default function SilverFundAssistant({
                 </article>
               ))}
             {busy && !streaming && (
-              <div className="sf-message sf-assistant sf-typing" role="status">
+              <div
+                className="sf-message sf-assistant sf-typing"
+                role="status"
+                style={{ minHeight: "var(--sf-answer-height, 0px)" }}
+              >
                 <p className="sf-message-label">Silver Fund</p>
                 <span className="sr-only">Waiting for an answer…</span>
                 <div className="sf-typing-dots" aria-hidden="true">

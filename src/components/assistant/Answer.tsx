@@ -65,8 +65,32 @@ function blocks(content: string): AnswerBlock[] {
     /```[\s\S]*?(?:```|$)|`[^`\n]+`|\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]/g;
   let start = 0;
   const text = (value: string) => {
-    for (const paragraph of value.split(/\n\s*\n/))
-      if (paragraph.trim()) result.push({ kind: "text", content: paragraph });
+    for (const paragraph of value.split(/\n\s*\n/)) {
+      const lines = paragraph.split("\n");
+      let pending: string[] = [];
+      let type = "";
+      const flush = () => {
+        if (pending.join("\n").trim())
+          result.push({ kind: "text", content: pending.join("\n") });
+        pending = [];
+      };
+      lines.forEach((line, index) => {
+        const nextType = /^#{1,6} /.test(line)
+          ? "heading"
+          : /^[-*] /.test(line)
+            ? "unordered"
+            : /^\d+\. /.test(line)
+              ? "ordered"
+              : type === "table" ||
+                  /^\|?\s*:?-{3,}/.test(lines[index + 1] ?? "")
+                ? "table"
+                : "paragraph";
+        if (nextType !== type || nextType === "heading") flush();
+        pending.push(line);
+        type = nextType;
+      });
+      flush();
+    }
   };
   for (const match of content.matchAll(tokens)) {
     const token = match[0];
