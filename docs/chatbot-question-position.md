@@ -1,0 +1,11 @@
+# Question positioning and streamed answer formatting
+
+The previous scroll effect waited for the assistant article and aligned its top with the viewport. That deliberately pushed the submitted question above the viewport, including on the first streamed update. The new effect aligns the latest user article once at submission, before paint. A viewport-height waiting placeholder provides room to position it before the first token; the existing answer minimum height preserves that room when the placeholder is replaced.
+
+Subsequent tokens, completion and feedback updates do not assign scroll positions. Manual scrolling wins even before the first token. Retry positions the existing question without duplicating it; resizing still uses the existing viewport height observer. There is no bottom-following behavior or new scroll container. Long questions retain their full wrapped content and can be read by scrolling if taller than the viewport.
+
+The safe Markdown subset previously interpreted an entire blank-line-delimited paragraph beginning with `##` as one heading, even when it also contained a list or prose. Text blocks now recognize heading/list boundaries line by line. Adjacent headings, bullet/numbered lists and prose render separately without requiring perfect model spacing. Existing code/math tokenization, citations, tables and text-only HTML safety are preserved.
+
+Regression tests simulate compact, expanded and small mobile viewport geometry; they cover immediate question alignment, full question content, scrolling before/during generation, completion, resize and multiple turns. Renderer tests cover adjacent Markdown structures, incremental streams, HTML text safety, equations, citations and financial precision. JSDOM does not prove actual browser or mobile keyboard layout: those need an authenticated browser check after deployment. No real model, data mutation or feedback submission is needed for the component tests.
+
+This frontend change is compatible with the currently deployed API. Prefer merging the companion API conversational-routing PR first, then this PR, so a later end-to-end acceptance pass covers both behaviors. No deployment is performed by this work.

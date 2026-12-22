@@ -67,3 +67,33 @@ it("aligns financial table values without changing precision, units or prose", (
   expect(container.textContent).toContain("Currency not specified.");
   expect(container.textContent).not.toContain("$");
 });
+
+it("separates adjacent headings, lists and prose without requiring blank lines", () => {
+  const { container } = render(
+    <Answer
+      content={
+        "## Date explanation\n- Sessions can end before processing.\n- A weekday is not proof of a trading session.\nThe cause is unverified [K2].\n### More detail\n1. Read the source date.\n2. Check processing separately.\nNo current-value claim."
+      }
+    />,
+  );
+  expect(container.querySelectorAll("h3")).toHaveLength(2);
+  expect(container.querySelectorAll("ul li")).toHaveLength(2);
+  expect(container.querySelectorAll("ol li")).toHaveLength(2);
+  expect(screen.getByText("The cause is unverified [K2].").tagName).toBe("P");
+  expect(screen.getByText("No current-value claim.").tagName).toBe("P");
+});
+
+it("keeps streamed heading/list boundaries separate and treats HTML as text", () => {
+  const { container, rerender } = render(
+    <Answer content={"## Explanation\n- First"} />,
+  );
+  expect(container.querySelector("h3")?.textContent).toBe("Explanation");
+  rerender(
+    <Answer
+      content={"## Explanation\n- First item [1]\n- <script>unsafe()</script>"}
+    />,
+  );
+  expect(container.querySelectorAll("li")).toHaveLength(2);
+  expect(container.querySelector("script")).toBeNull();
+  expect(container.textContent).toContain("[1]");
+});
